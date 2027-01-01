@@ -246,6 +246,8 @@ export function sessionNotes(s) {
   return out;
 }
 export function notesText(s) {
-  return sessionNotes(s).map(n => (n.at ? new Date(n.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' ' : '') + n.text).join('. ');
+  const all = sessionNotes(s);
+  if (s.noteDraft && s.noteDraft.trim()) all.push({ at: null, text: s.noteDraft.trim() });
+  return all.map(n => (n.at ? new Date(n.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' ' : '') + n.text).join('. ');
 }
 export function monthlyItems() { return items().filter(it => num(it.perFilterChange)); }

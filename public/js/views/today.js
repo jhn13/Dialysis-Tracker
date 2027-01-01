@@ -17,19 +17,20 @@ function since(iso) {
 function activeCard(s) {
   const bp = s.preSys != null && s.preDia != null ? `${s.preSys}/${s.preDia}${s.prePulse != null ? `, pulse ${s.prePulse}` : ''}` : 'Not recorded';
   const save = () => db.put('session', s);
+  const notes = notesBlock(s, { save });
   return h('section', { class: 'section' },
     h('div', { class: 'section-head' },
       h('h2', null, h('span', { class: 'live-dot', 'aria-hidden': 'true' }), s.date === M.todayISO() ? 'Session active' : `Active since ${M.niceDate(s.date)}`),
-      h('button', { type: 'button', class: 'link', onclick: () => openStart(s) }, 'Edit start')),
+      h('button', { type: 'button', class: 'link', onclick: async () => { if (notes.commit()) await save(); openStart(s); } }, 'Edit start')),
     h('div', { class: 'panel' },
       sumBlock(s),
       h('dl', { class: 'facts' },
         h('div', null, h('dt', null, 'Started'), h('dd', null, s.startedAt ? [timeOf(s.startedAt), h('small', null, `${since(s.startedAt)} ago`)] : M.niceDate(s.date))),
         h('div', null, h('dt', null, 'UF goal'), h('dd', null, s.ufGoal != null ? `${M.fmt1(s.ufGoal)} L` : '—')),
         h('div', null, h('dt', null, 'BP before'), h('dd', null, bp))),
-      h('div', { class: 'card-notes' }, h('h3', { class: 'label' }, 'Notes'), notesBlock(s, { save })),
+      h('div', { class: 'card-notes' }, h('h3', { class: 'label' }, 'Notes'), notes),
       h('div', { class: 'card-foot' },
-        h('button', { type: 'button', class: 'btn primary block', onclick: () => openComplete(s) }, 'Complete session'))));
+        h('button', { type: 'button', class: 'btn primary block', onclick: async () => { if (notes.commit()) await save(); openComplete(s); } }, 'Complete session'))));
 }
 
 function startCard(st, today, doneToday) {

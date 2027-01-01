@@ -101,21 +101,39 @@ function extras(s) {
 }
 
 // A list of timed notes with a box to add another. `save` is called after each change.
+// Whatever is typed in the box is kept as a draft (s.noteDraft) and becomes a note when the
+// session is saved or completed, so a note is never lost for want of tapping "Add note".
 export function notesBlock(s, { save, placeholder = 'Alarms, pressures, anything your team should know' } = {}) {
   const wrap = h('div', { class: 'notes' });
+  let ta = null, draftTimer = null;
+  // Turn any typed text into a note. Returns true if a note was added.
+  wrap.commit = () => {
+    clearTimeout(draftTimer);
+    const text = ((ta && ta.value) || s.noteDraft || '').trim();
+    delete s.noteDraft;
+    if (!text) return false;
+    s.notes = [...(s.notes || []), { at: new Date().toISOString(), text }];
+    if (ta) ta.value = '';
+    return true;
+  };
   const draw = () => {
     const list = M.sessionNotes(s);
-    const ta = h('textarea', { rows: 2, placeholder, 'aria-label': 'New note' });
+    ta = h('textarea', { rows: 2, placeholder, 'aria-label': 'New note' });
+    ta.value = s.noteDraft || '';
     const add = h('button', { type: 'button', class: 'btn small' }, 'Add note');
     const doAdd = async () => {
-      const text = ta.value.trim(); if (!text) { ta.focus(); return; }
-      s.notes = [...(s.notes || []), { at: new Date().toISOString(), text }];
+      if (!ta.value.trim()) { ta.focus(); return; }
+      wrap.commit();
       if (save) await save();
       draw();
       toast('Note added');
     };
     add.addEventListener('click', doAdd);
     ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doAdd(); } });
+    ta.addEventListener('input', () => {
+      if (ta.value.trim()) s.noteDraft = ta.value; else delete s.noteDraft;
+      if (save) { clearTimeout(draftTimer); draftTimer = setTimeout(() => save(), 800); } // keep the draft safe if the app closes
+    });
     wrap.replaceChildren(...[
       list.length ? h('ul', { class: 'note-list' }, list.map((n, i) => h('li', null,
         h('span', { class: 'when' }, n.at ? timeOf(n.at) : 'Note'),
@@ -141,6 +159,8 @@ export function openStart(session) {
   btn.addEventListener('click', async () => {
     if (!s.date) { toast('Add a date first'); return; }
     if (isNew) s.startedAt = new Date().toISOString();
+    if (s.noteDraft && s.noteDraft.trim()) { s.notes = [...(s.notes || []), { at: new Date().toISOString(), text: s.noteDraft.trim() }]; }
+    delete s.noteDraft;
     await db.put('session', s);
     sheet.close();
     toast(isNew ? 'Session started' : 'Saved');
@@ -160,12 +180,14 @@ export function openStart(session) {
 // ---------- complete a session ----------
 export function openComplete(session) {
   const s = clone(session);
+  const notes = notesBlock(s, { placeholder: 'Anything else from this session' });
   const body = h('div', { class: 'form' },
     ...stageFields(s, 'complete').kids,
     ...extras(s),
-    h('fieldset', null, h('legend', null, 'Notes'), notesBlock(s, { placeholder: 'Anything else from this session' })));
+    h('fieldset', null, h('legend', null, 'Notes'), notes));
   const btn = h('button', { type: 'button', class: 'btn primary' }, 'Complete session');
   btn.addEventListener('click', async () => {
+    notes.commit();
     s.status = 'complete';
     s.finishedAt = new Date().toISOString();
     await db.put('session', s);
@@ -179,6 +201,7 @@ export function openComplete(session) {
 export function openEdit(session) {
   if (session.status === 'in_progress') { location.hash = '#today'; return; }
   const s = clone(session);
+  const notes = notesBlock(s);
   const body = h('div', { class: 'form' },
     dateAndType(s),
     h('h3', { class: 'stage-head' }, h('span', { class: 'ph before', 'aria-hidden': 'true' }), 'Start'),
@@ -186,10 +209,10 @@ export function openEdit(session) {
     h('h3', { class: 'stage-head' }, h('span', { class: 'ph after', 'aria-hidden': 'true' }), 'Complete'),
     ...stageFields(s, 'complete').kids,
     ...extras(s),
-    h('fieldset', null, h('legend', null, 'Notes'), notesBlock(s)),
+    h('fieldset', null, h('legend', null, 'Notes'), notes),
     h('button', { type: 'button', class: 'btn ghost', style: { color: 'var(--art)', justifySelf: 'start' }, onclick: del }, 'Delete this session'));
   const btn = h('button', { type: 'button', class: 'btn primary' }, 'Save changes');
-  btn.addEventListener('click', async () => { await db.put('session', s); sheet.close(); toast('Session saved'); });
+  btn.addEventListener('click', async () => { notes.commit(); await db.put('session', s); sheet.close(); toast('Session saved'); });
   async function del() {
     if (!(await confirmBox({ title: 'Delete this session?', message: `The session on ${M.niceDate(s.date, { year: true })} will be removed, and its supplies go back into your stock count.`, confirm: 'Delete session', danger: true }))) return;
     await db.remove(s.id); sheet.close(); toast('Session deleted');
